@@ -1,0 +1,248 @@
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  color: #f0f2fb;
+  background: #0e111c;
+  font-synthesis: none;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 1200px;
+  margin: auto;
+  padding: 0 32px 48px;
+}
+header {
+  height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #2a3043;
+  font-weight: 650;
+}
+.mark {
+  background: #a9e8dc;
+  color: #142823;
+  font-size: 0.75rem;
+  padding: 8px;
+  border-radius: 8px;
+}
+.intro {
+  margin: 36px 0 22px;
+}
+h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+p {
+  color: #b1b9d0;
+  margin: 8px 0;
+  line-height: 1.5;
+}
+form {
+  padding: 18px;
+  background: #151a2a;
+  border: 1px solid #2a3043;
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: #c9d0e5;
+  min-width: 0;
+}
+input,
+button {
+  font: inherit;
+}
+input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #343c56;
+  border-radius: 7px;
+  color: #f0f2fb;
+  background: #101421;
+  font-family: monospace;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid #a9e8dc;
+  outline-offset: 2px;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.actions button {
+  padding: 10px 14px;
+  border-radius: 7px;
+  border: 1px solid #343c56;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.primary {
+  background: #a9e8dc;
+  color: #142823;
+}
+.secondary {
+  background: #222943;
+  color: #f0f2fb;
+}
+.notice {
+  padding: 14px 16px;
+  border: 1px solid #343c56;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+.notice.error {
+  color: #ffc1be;
+  border-color: #764545;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.panel {
+  min-width: 0;
+  border: 1px solid #2a3043;
+  border-radius: 12px;
+  background: #151a2a;
+}
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom: 1px solid #2a3043;
+}
+.panel-heading span,
+time,
+small,
+dt {
+  color: #abb6d4;
+}
+.panel-heading h2 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+}
+.event {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  grid-template-columns: minmax(60px, 84px) minmax(0, 1fr) max-content;
+  gap: 10px;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: #f0f2fb;
+  font-size: 0.85rem;
+}
+.event:hover,
+.event[aria-pressed="true"] {
+  background: #202a40;
+}
+.event[aria-pressed="true"] {
+  border-color: #51877f;
+}
+.event time,
+.event-title,
+.event-state {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.event-state {
+  text-align: right;
+}
+.event small {
+  display: block;
+  margin-top: 3px;
+}
+.status[data-status="failed"] {
+  color: #ffc1be;
+}
+.status[data-status="succeeded"] {
+  color: #a9e8dc;
+}
+.status[data-status="running"] {
+  color: #c5d6ff;
+}
+.details-body {
+  padding: 16px;
+}
+.details h3 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+.details dl {
+  margin: 14px 0;
+}
+.details dt {
+  font-size: 0.76rem;
+  margin-top: 9px;
+}
+.details dd {
+  font-size: 0.84rem;
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+.details pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #101421;
+  padding: 12px;
+  border-radius: 7px;
+}
+@media (max-width: 850px) {
+  form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .actions {
+    grid-column: 1/-1;
+  }
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 500px) {
+  main {
+    padding: 0 14px 30px;
+  }
+  form {
+    grid-template-columns: 1fr;
+  }
+  .event {
+    gap: 6px;
+    padding: 8px;
+    grid-template-columns: 60px minmax(0, 1fr) minmax(56px, max-content);
+  }
+}
