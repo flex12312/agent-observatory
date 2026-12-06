@@ -11,7 +11,9 @@
 - Предложение формата событий: DTO и JSON-пример для обсуждения командой.
 - Локальные Development endpoints для проверки, сохранения и чтения событий; SQL-миграция применяется вручную.
 
-Публичный защищённый приём событий, API проектов и запусков, SDK и интерфейс ещё не сделаны.
+- Начальный интерфейс просмотра истории запуска на React и TypeScript.
+
+Публичный защищённый приём событий, API проектов и запусков, SDK, граф и обновления в реальном времени ещё не сделаны.
 
 ## Запуск
 
@@ -26,7 +28,9 @@ dotnet run --project src/backend/AgentObservatory.Api --launch-profile http
 
 Проверки: `http://localhost:5080/health/live` и `/health/ready`. Описание API в Development: `/openapi/v1.json`.
 
-Все тесты: `dotnet test AgentObservatory.sln`. Для теста PostgreSQL нужен Docker.
+Для просмотра истории примените SQL-миграцию и отправьте пример событий по [инструкции для интерфейса](src/frontend/README.md).
+
+Все тесты backend: `dotnet test AgentObservatory.sln`. Для тестов PostgreSQL нужен Docker. Сборка интерфейса: `npm ci` и `npm run build` из `src/frontend`.
 
 ## Задачи и документация
 
