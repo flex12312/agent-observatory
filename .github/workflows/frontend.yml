@@ -57,6 +57,9 @@ jobs:
           trap 'docker compose down; cat /tmp/ao-api.log /tmp/ao-web.log 2>/dev/null || true' EXIT
           docker compose up -d --wait
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U agent_observatory -d agent_observatory < src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/001_telemetry_events.sql
+          for migration in 002_projects_runs.sql 003_telemetry_run_fk.sql; do
+            docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U agent_observatory -d agent_observatory < "src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/$migration"
+          done
           dotnet build src/backend/AgentObservatory.Api
           dotnet run --no-build --no-launch-profile --project src/backend/AgentObservatory.Api > /tmp/ao-api.log 2>&1 &
           npm --prefix src/frontend run preview -- --port 5173 --strictPort > /tmp/ao-web.log 2>&1 &
@@ -69,6 +72,18 @@ jobs:
           const batch = JSON.parse(readFileSync("samples/telemetry/run.json", "utf8"));
           const base = "http://127.0.0.1:5173/api/telemetry";
           const runId = batch.events[0].runId;
+          const projects = "http://127.0.0.1:5173/api/projects";
+          const post = (url, body) => fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const project = await post(projects, { id: batch.projectId, name: "Demo" });
+          assert.equal(project.status, 201);
+          const runs = projects + "/" + batch.projectId + "/runs";
+          const run = await post(runs, { id: runId });
+          assert.equal(run.status, 201);
+          assert.equal((await run.json()).status, "running");
           for (let attempt = 0; attempt < 2; attempt++) {
             const response = await fetch(base + "/events", {
               method: "POST",
@@ -85,5 +100,11 @@ jobs:
           assert.deepEqual(history.events.map(e => e.eventId).sort(), batch.events.map(e => e.eventId).sort());
           assert.ok(history.events.some(e => e.type === "error"));
           assert.ok(history.events.some(e => e.type === "retry"));
+          const completed = await post(runs + "/" + runId + "/complete", { status: "succeeded" });
+          assert.equal(completed.status, 200);
+          assert.equal((await completed.json()).status, "succeeded");
+          const list = await fetch(runs);
+          assert.equal(list.status, 200);
+          assert.equal((await list.json()).runs[0].status, "succeeded");
           console.log("Проверка истории запуска прошла");
           JS
