@@ -16,6 +16,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <ProjectReference Include="../../src/backend/AgentObservatory.Api/AgentObservatory.Api.csproj" />
+    <ProjectReference Include="../../src/sdk/AgentObservatory.Sdk/AgentObservatory.Sdk.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\contracts\AgentObservatory.Contracts\AgentObservatory.Contracts.csproj" />
