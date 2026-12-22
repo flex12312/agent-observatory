@@ -41,6 +41,7 @@ jobs:
           cache: npm
           cache-dependency-path: src/frontend/package-lock.json
       - run: npm ci
+      - run: npm test
       - run: npm run build
       - uses: actions/setup-dotnet@v6
         with:
@@ -100,6 +101,28 @@ jobs:
           assert.deepEqual(history.events.map(e => e.eventId).sort(), batch.events.map(e => e.eventId).sort());
           assert.ok(history.events.some(e => e.type === "error"));
           assert.ok(history.events.some(e => e.type === "retry"));
+          const eventUrl = base + "/projects/" + batch.projectId + "/runs/" + runId + "/events";
+          const paged = await fetch(eventUrl + "?limit=2");
+          assert.equal(paged.status, 200);
+          const firstPage = await paged.json();
+          assert.equal(firstPage.events.length, 2);
+          assert.equal(firstPage.hasMore, true);
+          const next = await fetch(eventUrl + "?limit=2&cursor=" + encodeURIComponent(firstPage.nextCursor));
+          assert.equal(next.status, 200);
+          const nextPage = await next.json();
+          assert.equal(nextPage.events.length, 2);
+          assert.ok(nextPage.events.every(e => !firstPage.events.some(p => p.eventId === e.eventId)));
+          const filtered = await fetch(eventUrl + "?type=error&status=failed");
+          assert.equal(filtered.status, 200);
+          assert.equal((await filtered.json()).events.length, 1);
+          const statsResponse = await fetch(base + "/projects/" + batch.projectId + "/runs/" + runId + "/statistics");
+          assert.equal(statsResponse.status, 200);
+          const stats = await statsResponse.json();
+          assert.equal(stats.eventCount, batch.events.length);
+          assert.equal(stats.errorCount, 1);
+          assert.equal(stats.retryCount, 1);
+          assert.equal(stats.inputTokens, 120);
+          assert.equal(stats.outputTokens, 40);
           const completed = await post(runs + "/" + runId + "/complete", { status: "succeeded" });
           assert.equal(completed.status, 200);
           assert.equal((await completed.json()).status, "succeeded");

@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
+import { emptyFilters, getJson, historyUrl, runUrl, type EventFilters, type RunAddress } from "./history";
+import { RunStatisticsPanel, type RunStatistics } from "./RunStatisticsPanel";
 import "./styles.css";
 
 type RunEvent = {
@@ -20,7 +22,7 @@ type RunEvent = {
   metadata?: Record<string, unknown> | null;
 };
 
-type RunHistory = { events: RunEvent[]; hasMore: boolean };
+type RunHistory = { events: RunEvent[]; hasMore: boolean; nextCursor: string | null };
 const eventLabels: Record<string, string> = {
   runStarted: "Запуск начат",
   runFinished: "Запуск завершён",
@@ -50,6 +52,11 @@ function App() {
   const [projectId, setProjectId] = useState("");
   const [runId, setRunId] = useState("");
   const [history, setHistory] = useState<RunHistory | null>(null);
+  const [opened, setOpened] = useState<RunAddress | null>(null);
+  const [statistics, setStatistics] = useState<RunStatistics | null>(null);
+  const [filters, setFilters] = useState<EventFilters>(emptyFilters);
+  const [applied, setApplied] = useState<EventFilters>(emptyFilters);
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -67,46 +74,68 @@ function App() {
       .filter((id): id is string => typeof id === "string"),
   );
 
-  async function openRun(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function loadPage(run: RunAddress, activeFilters: EventFilters,
+    pages: (string | null)[], refreshStats: boolean) {
     if (loading) return;
-    setHistory(null);
-    setSelectedId(null);
     setError("");
-    if ([projectId, runId].some((id) => id.trim() === emptyGuid)) {
-      setError("Идентификаторы проекта и запуска не могут быть нулевыми.");
-      return;
-    }
     setLoading(true);
     try {
-      const project = encodeURIComponent(projectId.trim());
-      const run = encodeURIComponent(runId.trim());
-      const response = await fetch(
-        `/api/telemetry/projects/${project}/runs/${run}/events`,
-      );
-      if (!response.ok) {
-        throw new Error(
-          `API вернул статус ${response.status}. Проверьте запуск API и базы данных.`,
-        );
-      }
-      const data: RunHistory = await response.json();
+      const cursor = pages[pages.length - 1];
+      const [data, stats] = await Promise.all([
+        getJson<RunHistory>(historyUrl(run, activeFilters, cursor)),
+        refreshStats ? getJson<RunStatistics>(runUrl(run) + "/statistics") : Promise.resolve(null),
+      ]);
+      setOpened(run);
       setHistory(data);
-      setSelectedId(
-        data.events.find((item) => item.type === "error")?.eventId ??
-          data.events[0]?.eventId ??
-          null,
-      );
+      if (stats) setStatistics(stats);
+      setApplied(activeFilters);
+      setCursors(pages);
+      setSelectedId(data.events.find(item => item.type === "error")?.eventId ?? data.events[0]?.eventId ?? null);
     } catch (failure) {
-      setError(
-        failure instanceof TypeError
-          ? "Не удалось подключиться к API."
-          : failure instanceof Error
-            ? failure.message
-            : "Не удалось загрузить историю.",
-      );
+      setError(failure instanceof TypeError
+        ? "Не удалось подключиться к API."
+        : failure instanceof Error ? failure.message : "Не удалось загрузить историю.");
     } finally {
       setLoading(false);
     }
+  }
+
+  async function openRun(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading) return;
+    const run = { projectId: projectId.trim(), runId: runId.trim() };
+    if ([run.projectId, run.runId].some(id => id === emptyGuid)) {
+      setError("Идентификаторы проекта и запуска не могут быть нулевыми.");
+      return;
+    }
+    setHistory(null);
+    setOpened(null);
+    setStatistics(null);
+    setSelectedId(null);
+    setFilters(emptyFilters);
+    await loadPage(run, emptyFilters, [null], true);
+  }
+
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (opened) void loadPage(opened, filters, [null], true);
+  }
+
+  function resetFilters() {
+    setFilters(emptyFilters);
+    if (opened) void loadPage(opened, emptyFilters, [null], true);
+  }
+
+  function nextPage() {
+    if (opened && history?.nextCursor) void loadPage(opened, applied, [...cursors, history.nextCursor], false);
+  }
+
+  function previousPage() {
+    if (opened && cursors.length > 1) void loadPage(opened, applied, cursors.slice(0, -1), false);
+  }
+
+  function setFilter(key: keyof EventFilters, value: string) {
+    setFilters(current => ({ ...current, [key]: value }));
   }
 
   function fillExample() {
@@ -171,16 +200,54 @@ function App() {
           {error}
         </p>
       )}
-      {history && events.length === 0 && (
-        <p role="status" className="notice">
-          События не найдены. Проверьте идентификаторы и отправьте пакет событий
-          в API.
-        </p>
+      {opened && (
+        <>
+          <p className="opened-run">Открытый запуск: <code>{opened.runId}</code></p>
+          {statistics && <RunStatisticsPanel stats={statistics} />}
+          <form className="filters" onSubmit={applyFilters} aria-label="Фильтры событий">
+            <label className="search-field">
+              Поиск
+              <input value={filters.q} maxLength={200} disabled={loading}
+                placeholder="Название, код ошибки или ID" onChange={e => setFilter("q", e.target.value)} />
+            </label>
+            <label>Тип
+              <select value={filters.type} disabled={loading} onChange={e => setFilter("type", e.target.value)}>
+                <option value="">Все типы</option>
+                {Object.entries(eventLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            <label>Статус
+              <select value={filters.status} disabled={loading} onChange={e => setFilter("status", e.target.value)}>
+                <option value="">Все статусы</option>
+                {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            <label>С (UTC)
+              <input type="datetime-local" value={filters.from} disabled={loading}
+                onChange={e => setFilter("from", e.target.value)} />
+            </label>
+            <label>До (UTC, не включительно)
+              <input type="datetime-local" value={filters.to} disabled={loading}
+                onChange={e => setFilter("to", e.target.value)} />
+            </label>
+            <div className="actions filter-actions">
+              <button className="primary" disabled={loading}>Применить</button>
+              <button className="secondary" type="button" disabled={loading} onClick={resetFilters}>Сбросить</button>
+            </div>
+          </form>
+        </>
       )}
-      {history?.hasMore && (
-        <p role="status" className="notice">
-          Показаны первые 100 событий. В запуске есть и другие события.
-        </p>
+      {history && events.length === 0 && (
+        <p role="status" className="notice">Нет событий по выбранным условиям.</p>
+      )}
+      {history && (
+        <nav className="pagination actions" aria-label="Страницы событий">
+          <button type="button" className="secondary" disabled={loading || cursors.length === 1}
+            onClick={previousPage}>Назад</button>
+          <span>Страница {cursors.length} · {events.length} событий</span>
+          <button type="button" className="secondary" disabled={loading || !history.hasMore || !history.nextCursor}
+            onClick={nextPage}>Далее</button>
+        </nav>
       )}
       {events.length > 0 && (
         <div className="workspace">
