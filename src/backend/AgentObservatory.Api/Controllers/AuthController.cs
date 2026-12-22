@@ -55,7 +55,7 @@ public sealed class AuthController(UserManager<ObservatoryUser> users,
         return SignIn(principal, IdentityConstants.BearerScheme);
     }
 
-    [Authorize(AuthenticationSchemes = IdentityConstants.BearerScheme)]
+    [Authorize]
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
