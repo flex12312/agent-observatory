@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Text.Json;
 using System.Threading.Channels;
 using AgentObservatory.Contracts;
@@ -9,6 +10,7 @@ public sealed class AgentObservatoryClient : IAsyncDisposable
 {
     // 100 events of this size plus the batch envelope stay below the Collector's 1 MiB limit.
     public const int MaxEventBytes = 8 * 1024;
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly ObservatoryOptions _options;
     private readonly TelemetryTransport _transport;
@@ -153,11 +155,37 @@ public sealed class AgentObservatoryClient : IAsyncDisposable
 
     private async Task<bool> DeliverAsync(byte[] payload, CancellationToken token)
     {
-        try { return (await _transport.SendAsync(payload, token).ConfigureAwait(false)).IsSuccess; }
-        catch (HttpRequestException) { return false; }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
-        catch (ObjectDisposedException) { return false; }
+        for (var attempt = 1; attempt <= _options.MaxAttempts; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            TimeSpan? retryAfter = null;
+            try
+            {
+                var response = await _transport.SendAsync(payload, token).ConfigureAwait(false);
+                if (response.IsSuccess) return true;
+                if (!IsTransient(response.StatusCode)) return false;
+                retryAfter = response.RetryAfter;
+            }
+            catch (HttpRequestException exception)
+            {
+                if (exception.StatusCode is { } status && !IsTransient(status)) return false;
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+            catch (ObjectDisposedException) { return false; }
+
+            if (attempt == _options.MaxAttempts) return false;
+            // Do not retry sooner than requested by the server, or wait indefinitely.
+            if (retryAfter is { } requested && requested > MaxRetryDelay) return false;
+            var delay = TimeSpan.FromMilliseconds(Math.Min(MaxRetryDelay.TotalMilliseconds,
+                _options.InitialRetryDelay.TotalMilliseconds * Math.Pow(2, attempt - 1)));
+            if (retryAfter is { } minimum && minimum > delay) delay = minimum;
+            await Task.Delay(delay, token).ConfigureAwait(false);
+        }
+        return false;
     }
+    private static bool IsTransient(HttpStatusCode status) =>
+        status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+            || (int)status is >= 500 and <= 599;
 }
 
 public readonly record struct DeliveryStatistics(long Queued, long Delivered, long Dropped, long Rejected);

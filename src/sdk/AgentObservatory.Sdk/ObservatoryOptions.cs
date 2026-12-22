@@ -11,6 +11,9 @@ public sealed record ObservatoryOptions
     public TimeSpan FlushInterval { get; init; } = TimeSpan.FromSeconds(1);
     public TimeSpan ShutdownTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
+    public int MaxAttempts { get; init; } = 3;
+    public TimeSpan InitialRetryDelay { get; init; } = TimeSpan.FromMilliseconds(200);
+
     internal void Validate()
     {
         if (CollectorUri is null || !CollectorUri.IsAbsoluteUri ||
@@ -28,5 +31,8 @@ public sealed record ObservatoryOptions
             throw new ArgumentOutOfRangeException(nameof(FlushInterval));
         if (ShutdownTimeout <= TimeSpan.Zero || ShutdownTimeout > TimeSpan.FromMinutes(1))
             throw new ArgumentOutOfRangeException(nameof(ShutdownTimeout));
+        if (MaxAttempts is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(MaxAttempts));
+        if (InitialRetryDelay < TimeSpan.FromMilliseconds(1) || InitialRetryDelay > TimeSpan.FromSeconds(1))
+            throw new ArgumentOutOfRangeException(nameof(InitialRetryDelay));
     }
 }
