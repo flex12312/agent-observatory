@@ -2,7 +2,7 @@
 
 ## Что подготовлено
 
-Основа задачи #5: solution, подключение EF Core к PostgreSQL, health checks, OpenAPI и стандартные ответы ProblemDetails. Добавлены автоматические проверки API и сценария отказа PostgreSQL, а также workflow сборки и тестов. Добавлен локальный приём и чтение событий; проекты, пользователи и авторизация ещё не реализованы. Задача #5 ещё не завершена.
+Основа задачи #5: solution, подключение EF Core к PostgreSQL, health checks, OpenAPI и стандартные ответы ProblemDetails. Добавлены автоматические проверки API и сценария отказа PostgreSQL, а также workflow сборки и тестов. Добавлены проекты и запуски через EF Core и локальный приём событий существующих запусков. Пользователи и авторизация ещё не реализованы.
 
 ## Требования
 
@@ -33,16 +33,23 @@ dotnet user-secrets set "ConnectionStrings:Database" "Host=localhost;Port=55432;
 
 Для другого окружения задайте ConnectionStrings__Database через окружение процесса. Без строки подключения API завершится с понятной ошибкой конфигурации; с недоступной БД API запустится, но не будет готово принимать рабочие запросы.
 
-## 3. Создать таблицу событий
+## 3. Применить миграции
 
-Для новой локальной БД примените SQL-миграцию **один раз** из корня репозитория:
+Остановите API перед обновлением схемы. Для существующей базы сделайте резервную копию. Применяйте только ещё не выполненные миграции в порядке номеров, каждую один раз. Для новой базы нужны все три; если раньше применили 001, начинайте с 002.
 
 ```powershell
-Get-Content -Raw -Encoding utf8 src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/001_telemetry_events.sql |
-  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U agent_observatory -d agent_observatory
+$dir = 'src/backend/AgentObservatory.Infrastructure/Persistence/Migrations'
+$files = @('001_telemetry_events.sql', '002_projects_runs.sql', '003_telemetry_run_fk.sql')
+foreach ($file in $files) {
+  Get-Content -Raw -Encoding utf8 "$dir/$file" |
+    docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U agent_observatory -d agent_observatory
+  if ($LASTEXITCODE -ne 0) { throw "Ошибка миграции $file" }
+}
 ```
 
-Повторный запуск завершится ошибкой, если таблица уже существует. Автоматического учёта и применения миграций пока нет. Для удаления таблицы есть `001_telemetry_events.rollback.sql`: он **удаляет все сохранённые события**, поэтому используйте его только для ненужной локальной БД.
+Для существующей базы измените массив $files так, чтобы в нём остались только новые миграции. 002 восстанавливает проекты и запуски из сохранённых событий, 003 добавляет внешний ключ и учитывает события, поступившие после 002. Сами события не удаляются. Для восстановленных запусков время берётся из истории событий; если завершение отсутствует, статус остаётся running.
+
+Автоматического учёта и применения миграций пока нет. Не запускайте старый rollback 001 на базе с новой схемой: он удаляет историю.
 
 ## 4. Собрать и запустить
 
@@ -102,32 +109,34 @@ GitHub Actions выполняет сборку и полный набор про
 - Infrastructure — ObservatoryDbContext, EF Core и регистрация доступа к БД; зависит от Application.
 - Api — контроллеры, HTTP и сборка зависимостей; подключает Application и Infrastructure.
 
-Domain и Application пока не содержат предметного кода. Локальные endpoints временно обращаются к PostgreSQL напрямую; следующими шагами остаются модель Projects/Runs, права доступа и перенос сценария в соответствующие слои. Общие миграции команда согласует до merge.
+В Domain находятся модели Project и Run; EF Core отвечает за их отображение в БД. API проектов и запусков использует EF Core, Collector пока выполняет транзакционную запись SQL через Npgsql. Права доступа будут добавлены отдельно. Общие миграции команда согласует до merge.
+
+## API проектов и запусков
+
+| Метод | Адрес | Тело |
+|---|---|---|
+| POST | /api/projects | name, необязательный id |
+| GET | /api/projects | — |
+| GET | /api/projects/{projectId} | — |
+| POST | /api/projects/{projectId}/runs | необязательный id (или {}) |
+| GET | /api/projects/{projectId}/runs | — |
+| GET | /api/projects/{projectId}/runs/{runId} | — |
+| POST | /api/projects/{projectId}/runs/{runId}/complete | status: succeeded, failed или cancelled |
+
+Списки поддерживают skip и limit (от 1 до 100) и возвращают hasMore. По умолчанию id создаётся сервером. Уникальность запуска определяется парой projectId и runId.
+
+При создании запуск получает running; завершение устанавливает итоговый статус и время сервера. Повтор с тем же итоговым статусом возвращает сохранённое состояние, другой статус после завершения — 409. События runStarted/runFinished описывают работу наблюдаемого приложения и сами не изменяют состояние записи Run. Поздние события сохраняются, но не открывают завершённый запуск заново.
 
 ## Демо записи и повторной отправки
 
-После запуска API и создания таблицы выполните в другом PowerShell из корня репозитория. Новый идентификатор проекта позволяет повторять демо без очистки базы.
+После запуска API и применения миграций выполните из корня репозитория в PowerShell:
 
 ```powershell
-$api = 'http://localhost:5080'
-$batch = Get-Content -Raw -Encoding utf8 samples/telemetry/run.json | ConvertFrom-Json
-$batch.projectId = [guid]::NewGuid().ToString()
-$run = $batch.events[0].runId
-$json = $batch | ConvertTo-Json -Depth 20
-$eventsUrl = "$api/api/telemetry/projects/$($batch.projectId)/runs/$run/events"
-
-1..2 | ForEach-Object {
-  $post = Invoke-RestMethod -Method Post -Uri "$api/api/telemetry/events" `
-    -ContentType 'application/json; charset=utf-8' -Body $json -ErrorAction Stop
-  $stored = Invoke-RestMethod -Uri $eventsUrl -ErrorAction Stop
-  [pscustomobject]@{ attempt = $_; accepted = $post.accepted; stored = $stored.events.Count }
-}
+.\samples\telemetry\send-demo.ps1
 ```
 
-В обеих строках ожидается `accepted = 14` и `stored = 14`. `accepted` показывает размер принятого пакета. Сравните `stored` после первой и второй отправки, чтобы проверить отсутствие дублей.
+Скрипт создаёт проект и запуск, дважды отправляет пример, читает историю и завершает запуск. В обеих строках ожидается accepted = 14 и stored = 14. Для кнопки «ID примера» в интерфейсе используйте параметр -FixedIds.
 
-Ключ `(project_id, event_id)` отличает одно событие от другого. Повтор пакета с теми же данными проходит. Если отправить тот же ID с изменённым содержимым, API вернёт `409` и откатит пакет. Прочитать сами события можно командой `(Invoke-RestMethod -Uri $eventsUrl).events`.
+Приём возвращает 404 для неизвестного запуска в проекте. Если отправить тот же ID события с изменённым содержимым, API вернёт 409 и откатит пакет. Чтение возвращает до 100 событий по времени источника и ID, hasMore сообщает о наличии следующих записей.
 
-Чтение возвращает до 100 событий по времени источника и ID. `hasMore` сообщает, что есть ещё записи. Переход на следующие страницы пока не реализован.
-
-Это **временный локальный сценарий**: нет аутентификации, проверки существования проекта и управления содержимым. События, включая metadata, сохраняются целиком. Не используйте реальные персональные данные и не открывайте Development-сервер в сеть. В других окружениях endpoints возвращают `404`.
+API пока доступен только в Development: аутентификации и разграничения прав пользователей нет. Не отправляйте реальные персональные данные и не открывайте сервер в сеть.

@@ -23,6 +23,7 @@
   <ItemGroup>
     <None Include="../../src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/001_telemetry_events.sql" Link="Fixtures/001_telemetry_events.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/002_projects_runs.sql" Link="Fixtures/002_projects_runs.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/003_telemetry_run_fk.sql" Link="Fixtures/003_telemetry_run_fk.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../samples/telemetry/run.json" Link="Fixtures/run.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

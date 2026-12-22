@@ -17,19 +17,23 @@ public sealed class TelemetryPersistenceTests
     {
         await using var database = new PostgreSqlBuilder("postgres:17-alpine").Build();
         await database.StartAsync();
-        await using (var connection = new NpgsqlConnection(database.GetConnectionString()))
-        {
-            await connection.OpenAsync();
-            var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "001_telemetry_events.sql"));
-            await using var migration = new NpgsqlCommand(sql, connection);
-            await migration.ExecuteNonQueryAsync();
-        }
+        await ProjectRunDatabase.ApplyAsync(database.GetConnectionString(),
+            "001_telemetry_events.sql", "002_projects_runs.sql", "003_telemetry_run_fk.sql");
         using var factory = new BackendFactory(database.GetConnectionString());
         using var client = factory.CreateClient();
         var batch = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "run.json")))!;
         var projectId = (string)batch["projectId"]!;
         var runId = (string)batch["events"]![0]!["runId"]!;
         var endpoint = $"/api/telemetry/projects/{projectId}/runs/{runId}/events";
+        using var createdProject = await client.PostAsJsonAsync("/api/projects", new { id = projectId, name = "Demo" });
+        Assert.Equal(HttpStatusCode.Created, createdProject.StatusCode);
+        using var createdRun = await client.PostAsJsonAsync($"/api/projects/{projectId}/runs", new { id = runId });
+        Assert.Equal(HttpStatusCode.Created, createdRun.StatusCode);
+
+        using var emptyHistory = await client.GetAsync(endpoint);
+        Assert.Equal(HttpStatusCode.OK, emptyHistory.StatusCode);
+        var empty = await emptyHistory.Content.ReadFromJsonAsync<JsonNode>();
+        Assert.Empty(empty!["events"]!.AsArray());
 
         var reordered = batch.DeepClone();
         var reversedEvents = reordered["events"]!.AsArray().Reverse().Select(item => item!.DeepClone());
@@ -53,9 +57,30 @@ public sealed class TelemetryPersistenceTests
         result = await client.GetFromJsonAsync<JsonNode>(endpoint);
         Assert.Equal(14, result!["events"]!.AsArray().Count);
 
-        var otherProject = await client.GetFromJsonAsync<JsonNode>(
-            $"/api/telemetry/projects/{Guid.NewGuid()}/runs/{runId}/events");
-        Assert.Empty(otherProject!["events"]!.AsArray());
+        var otherId = Guid.NewGuid();
+        using var otherProject = await client.PostAsJsonAsync("/api/projects", new { id = otherId, name = "Other" });
+        Assert.Equal(HttpStatusCode.Created, otherProject.StatusCode);
+        using var unknownHistory = await client.GetAsync($"/api/telemetry/projects/{otherId}/runs/{runId}/events");
+        Assert.Equal(HttpStatusCode.NotFound, unknownHistory.StatusCode);
+        var wrongProject = batch.DeepClone();
+        wrongProject["projectId"] = otherId.ToString();
+        using var wrong = await client.PostAsJsonAsync("/api/telemetry/events", wrongProject);
+        Assert.Equal(HttpStatusCode.NotFound, wrong.StatusCode);
+
+        var mixed = batch.DeepClone();
+        mixed["events"]![0]!["eventId"] = Guid.NewGuid().ToString();
+        mixed["events"]![1]!["runId"] = Guid.NewGuid().ToString();
+        using var unknownRun = await client.PostAsJsonAsync("/api/telemetry/events", mixed);
+        Assert.Equal(HttpStatusCode.NotFound, unknownRun.StatusCode);
+        result = await client.GetFromJsonAsync<JsonNode>(endpoint);
+        Assert.Equal(14, result!["events"]!.AsArray().Count);
+
+        using var complete = await client.PostAsJsonAsync($"/api/projects/{projectId}/runs/{runId}/complete",
+            new { status = "succeeded" });
+        Assert.Equal(HttpStatusCode.OK, complete.StatusCode);
+        // Delivery may arrive after the run is complete.
+        using var late = await client.PostAsJsonAsync("/api/telemetry/events", batch);
+        Assert.Equal(HttpStatusCode.OK, late.StatusCode);
 
         using var restartedFactory = new BackendFactory(database.GetConnectionString());
         using var restartedClient = restartedFactory.CreateClient();

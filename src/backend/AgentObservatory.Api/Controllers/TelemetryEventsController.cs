@@ -23,6 +23,12 @@ public sealed class TelemetryEventsController(ObservatoryDbContext db, IWebHostE
         var errors = TelemetryBatchValidator.Validate(batch);
         if (errors.Count > 0) return ValidationProblem(new ValidationProblemDetails(errors));
 
+        var runIds = batch.Events.Select(x => x.RunId).Distinct().ToArray();
+        var knownRuns = await db.Runs.AsNoTracking()
+            .CountAsync(x => x.ProjectId == batch.ProjectId && runIds.Contains(x.Id), cancellationToken);
+        if (knownRuns != runIds.Length)
+            return NotFound(new ProblemDetails { Title = "Run does not exist in this project", Status = 404 });
+
         await db.Database.OpenConnectionAsync(cancellationToken);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -58,6 +64,9 @@ public sealed class TelemetryEventsController(ObservatoryDbContext db, IWebHostE
     {
         if (!environment.IsDevelopment()) return NotFound();
         if (projectId == Guid.Empty || runId == Guid.Empty) return BadRequest();
+        if (!await db.Runs.AnyAsync(x => x.ProjectId == projectId && x.Id == runId, cancellationToken))
+            return NotFound();
+
         await db.Database.OpenConnectionAsync(cancellationToken);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         await using var command = new NpgsqlCommand("""

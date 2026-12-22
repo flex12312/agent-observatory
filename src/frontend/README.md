@@ -1,10 +1,9 @@
 # История запуска
 
-Для локального просмотра нужны Node.js 24, запущенный backend в Development и PostgreSQL с таблицей событий. Подготовьте базу и запустите API по [инструкции](../../docs/LOCAL_DEVELOPMENT.md). Из корня репозитория отправьте пример с исходными ID:
+Для локального просмотра нужны Node.js 24, запущенный backend в Development и PostgreSQL с таблицей событий. Подготовьте базу и запустите API по [инструкции](../../docs/LOCAL_DEVELOPMENT.md). Из корня репозитория создайте проект и запуск и отправьте пример с исходными ID:
 
 ```powershell
-Invoke-RestMethod -Method Post -Uri http://localhost:5080/api/telemetry/events `
-  -ContentType 'application/json' -InFile samples/telemetry/run.json
+.\samples\telemetry\send-demo.ps1 -FixedIds
 ```
 
 Для кнопки «ID примера» важно не менять идентификаторы в JSON.
