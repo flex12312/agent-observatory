@@ -58,33 +58,4 @@ public sealed class TelemetryEventsController(ObservatoryDbContext db, IWebHostE
         return Ok(new { accepted = batch.Events.Count });
     }
 
-    // Bounded first page for the local demo; pagination and authorization are separate work.
-    [HttpGet("projects/{projectId:guid}/runs/{runId:guid}/events")]
-    public async Task<IActionResult> GetEvents(Guid projectId, Guid runId, CancellationToken cancellationToken)
-    {
-        if (!environment.IsDevelopment()) return NotFound();
-        if (projectId == Guid.Empty || runId == Guid.Empty) return BadRequest();
-        if (!await db.Runs.AnyAsync(x => x.ProjectId == projectId && x.Id == runId, cancellationToken))
-            return NotFound();
-
-        await db.Database.OpenConnectionAsync(cancellationToken);
-        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
-        await using var command = new NpgsqlCommand("""
-            SELECT payload FROM telemetry_events
-            WHERE project_id = @project AND run_id = @run
-            ORDER BY occurred_at, event_id LIMIT 101
-            """, connection);
-        command.Parameters.AddWithValue("project", projectId);
-        command.Parameters.AddWithValue("run", runId);
-        var events = new List<JsonElement>();
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        while (await reader.ReadAsync(cancellationToken))
-        {
-            using var document = JsonDocument.Parse(reader.GetString(0));
-            events.Add(document.RootElement.Clone());
-        }
-        var hasMore = events.Count > 100;
-        if (hasMore) events.RemoveAt(100);
-        return Ok(new { events, hasMore });
-    }
 }
