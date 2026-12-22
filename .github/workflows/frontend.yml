@@ -58,7 +58,7 @@ jobs:
           trap 'docker compose down; cat /tmp/ao-api.log /tmp/ao-web.log 2>/dev/null || true' EXIT
           docker compose up -d --wait
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U agent_observatory -d agent_observatory < src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/001_telemetry_events.sql
-          for migration in 002_projects_runs.sql 003_telemetry_run_fk.sql 004_telemetry_filter_indexes.sql; do
+          for migration in 002_projects_runs.sql 003_telemetry_run_fk.sql 004_telemetry_filter_indexes.sql 005_identity_users.sql; do
             docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U agent_observatory -d agent_observatory < "src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/$migration"
           done
           dotnet build src/backend/AgentObservatory.Api
