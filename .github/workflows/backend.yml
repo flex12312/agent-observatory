@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/backend/**'
       - 'src/contracts/**'
+      - 'src/sdk/**'
+      - 'samples/dotnet/**'
       - 'samples/telemetry/**'
       - 'tests/**'
       - 'AgentObservatory.sln'
@@ -16,6 +18,8 @@ on:
     paths:
       - 'src/backend/**'
       - 'src/contracts/**'
+      - 'src/sdk/**'
+      - 'samples/dotnet/**'
       - 'samples/telemetry/**'
       - 'tests/**'
       - 'AgentObservatory.sln'
@@ -43,5 +47,5 @@ jobs:
         run: dotnet restore AgentObservatory.sln
       - name: Build
         run: dotnet build AgentObservatory.sln --no-restore --configuration Release
-      - name: Test API and PostgreSQL outage recovery
+      - name: Test API, SDK and PostgreSQL outage recovery
         run: dotnet test AgentObservatory.sln --no-build --configuration Release
