@@ -1,16 +1,19 @@
 using AgentObservatory.Domain;
+using AgentObservatory.Infrastructure.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace AgentObservatory.Infrastructure.Persistence;
 
 public sealed class ObservatoryDbContext(DbContextOptions<ObservatoryDbContext> options)
-    : DbContext(options)
+    : IdentityUserContext<ObservatoryUser, Guid>(options)
 {
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<Run> Runs => Set<Run>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.Entity<Project>(entity =>
         {
             entity.ToTable("projects");
