@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getJson, type RunAddress } from "./history";
-import { pageSize, projectsUrl, runsUrl, type Project, type ProjectPage, type RunPage } from "./projects";
+import { displayRunStatus, pageSize, projectUrl, projectsUrl, runsUrl, type Project, type ProjectPage, type RunPage } from "./projects";
 
 const statuses: Record<string, string> = {
   running: "В процессе", succeeded: "Успешно", failed: "Ошибка", cancelled: "Отменён",
@@ -8,8 +8,8 @@ const statuses: Record<string, string> = {
 const date = (value: string) => new Date(value).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "medium" });
 const message = (error: unknown) => error instanceof Error ? error.message : "Не удалось загрузить данные.";
 
-export function ProjectBrowser({ opened, disabled, onOpen }: {
-  opened: RunAddress | null; disabled: boolean; onOpen: (run: RunAddress) => void;
+export function ProjectBrowser({ opened, openedStatus, disabled, onOpen }: {
+  opened: RunAddress | null; openedStatus?: string; disabled: boolean; onOpen: (run: RunAddress) => void;
 }) {
   const [projects, setProjects] = useState<ProjectPage | null>(null);
   const [project, setProject] = useState<Project | null>(null);
@@ -21,6 +21,8 @@ export function ProjectBrowser({ opened, disabled, onOpen }: {
   const [runError, setRunError] = useState("");
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingRuns, setLoadingRuns] = useState(false);
+  const manualSelection = useRef(0);
+  const openedProjectId = opened?.projectId;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -51,7 +53,26 @@ export function ProjectBrowser({ opened, disabled, onOpen }: {
     return () => controller.abort();
   }, [project, runSkip, revision]);
 
+  useEffect(() => {
+    if (!openedProjectId || openedProjectId === project?.id) return;
+    const controller = new AbortController();
+    const selection = manualSelection.current;
+    void getJson<Project>(projectUrl(openedProjectId), controller.signal)
+      .then(data => {
+        if (controller.signal.aborted || selection !== manualSelection.current) return;
+        setProject(data);
+        setRunSkip(0);
+        setRuns(null);
+        setRunError("");
+      })
+      .catch(error => {
+        if (!controller.signal.aborted && selection === manualSelection.current) setRunError(message(error));
+      });
+    return () => controller.abort();
+  }, [openedProjectId]);
+
   function selectProject(value: Project) {
+    manualSelection.current++;
     if (value.id === project?.id) return;
     setProject(value);
     setRunSkip(0);
@@ -63,7 +84,7 @@ export function ProjectBrowser({ opened, disabled, onOpen }: {
     <section className="panel browser-panel" aria-label="Проекты и запуски">
       <div className="panel-heading">
         <h2>Проекты и запуски</h2>
-        <button type="button" className="secondary compact" onClick={() => setRevision(x => x + 1)}
+        <button type="button" className="secondary compact" onClick={() => { setProjectSkip(0); setRunSkip(0); setRevision(x => x + 1); }}
           disabled={loadingProjects || loadingRuns || disabled}>Обновить список</button>
       </div>
       <div className="browser-grid">
@@ -97,15 +118,18 @@ export function ProjectBrowser({ opened, disabled, onOpen }: {
           {runError && <p role="alert" className="inline-error">{runError}</p>}
           {project && !loadingRuns && !runError && runs?.runs.length === 0 && <p>Запусков пока нет.</p>}
           <div className="browser-list">
-            {runs?.runs.map(run => (
-              <button key={run.id} type="button" className="browser-item run-item"
-                disabled={disabled || loadingRuns}
-                aria-pressed={opened?.projectId === run.projectId && opened?.runId === run.id}
-                onClick={() => onOpen({ projectId: run.projectId, runId: run.id })}>
-                <span><strong>{date(run.startedAt)}</strong><small>{run.id.slice(0, 8)}</small></span>
-                <span className="status" data-status={run.status}>{statuses[run.status] ?? run.status}</span>
-              </button>
-            ))}
+            {runs?.runs.map(run => {
+              const status = displayRunStatus(run, opened, openedStatus);
+              return (
+                <button key={run.id} type="button" className="browser-item run-item"
+                  disabled={disabled || loadingRuns}
+                  aria-pressed={opened?.projectId === run.projectId && opened?.runId === run.id}
+                  onClick={() => onOpen({ projectId: run.projectId, runId: run.id })}>
+                  <span><strong>{date(run.startedAt)}</strong><small>{run.id.slice(0, 8)}</small></span>
+                  <span className="status" data-status={status}>{statuses[status] ?? status}</span>
+                </button>
+              );
+            })}
           </div>
           {project && <div className="browser-pagination actions">
             <button type="button" className="secondary" disabled={runSkip === 0 || disabled || loadingRuns}

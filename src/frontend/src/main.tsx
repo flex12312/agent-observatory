@@ -180,7 +180,7 @@ function App() {
           Просмотрите действия агента, ошибки и результаты повторных попыток.
         </p>
       </section>
-      <ProjectBrowser opened={opened} disabled={loading} onOpen={run => void openAddress(run)} />
+      <ProjectBrowser opened={opened} openedStatus={statistics?.status} disabled={loading} onOpen={run => void openAddress(run)} />
       <details className="manual-open">
         <summary>Открыть по идентификатору</summary>
       <form onSubmit={openRun}>
