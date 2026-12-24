@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { RunAddress } from "./history";
 import { buildOperations, operationTree, timelineBounds, type Operation } from "./operations";
 import { loadTrace } from "./trace";
+import { buildTraceExport } from "./traceExport";
 
 const statuses: Record<string, string> = { running: "В процессе", succeeded: "Успешно", failed: "Ошибка", cancelled: "Отменён" };
 const format = new Intl.NumberFormat("ru", { maximumFractionDigits: 1 });
@@ -13,7 +14,7 @@ function Status({ op }: { op: Operation }) {
 export function OperationView({ run, revision, onInspect, disabled }: {
   run: RunAddress; revision: number; onInspect: (operationId: string) => void; disabled: boolean;
 }) {
-  const [trace, setTrace] = useState<Awaited<ReturnType<typeof loadTrace>> | null>(null);
+  const [trace, setTrace] = useState<(Awaited<ReturnType<typeof loadTrace>> & { fetchedAt: string }) | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
@@ -25,7 +26,7 @@ export function OperationView({ run, revision, onInspect, disabled }: {
     setLoading(true);
     setError("");
     void loadTrace({ projectId, runId }, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setTrace(data); })
+      .then(data => { if (!controller.signal.aborted) setTrace({ ...data, fetchedAt: new Date().toISOString() }); })
       .catch(failure => {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Не удалось загрузить операции.");
       })
@@ -38,6 +39,19 @@ export function OperationView({ run, revision, onInspect, disabled }: {
   const bounds = timelineBounds(operations);
   const op = operations.find(item => item.id === selected) ?? operations.find(item => item.errorCount > 0) ?? operations[0];
 
+  function downloadTrace() {
+    if (!trace) return;
+    const data = JSON.stringify(buildTraceExport(run, trace), null, 2);
+    const url = URL.createObjectURL(new Blob([data], { type: "application/json;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `run-${run.runId}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   return (
     <section className="panel operation-panel" aria-label="Операции запуска">
       <div className="panel-heading">
@@ -45,6 +59,8 @@ export function OperationView({ run, revision, onInspect, disabled }: {
         <div className="operation-tabs">
           <button type="button" className="compact secondary" aria-pressed={tab === "tree"} onClick={() => setTab("tree")}>Граф</button>
           <button type="button" className="compact secondary" aria-pressed={tab === "timeline"} onClick={() => setTab("timeline")}>Шкала</button>
+          <button type="button" className="compact secondary" disabled={!trace || loading}
+            onClick={downloadTrace}>Экспорт JSON</button>
         </div>
       </div>
       {loading && <p className="trace-note" role="status">Загружаем операции…</p>}
