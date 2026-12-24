@@ -406,3 +406,9 @@ dt {
   .operation-workspace { grid-template-columns: 1fr; }
   .operation-detail { border-left: 0; border-top: 1px solid #2a3043; }
 }
+.run-toolbar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; margin: 12px 0; }
+.run-toolbar .opened-run { margin: 0; min-width: 0; flex: 1 1 280px; }
+.run-toolbar > small { flex: 1 0 100%; font-size: .75rem; }
+.run-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.watch-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.watch-toggle input { width: auto; accent-color: #a9e8dc; }

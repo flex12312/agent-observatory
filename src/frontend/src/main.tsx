@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { emptyFilters, getJson, historyUrl, runUrl, type EventFilters, type RunAddress } from "./history";
 import { RunStatisticsPanel, type RunStatistics } from "./RunStatisticsPanel";
@@ -45,6 +45,10 @@ function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [traceRevision, setTraceRevision] = useState(0);
+  const [lastRefresh, setLastRefresh] = useState<number | null>(null);
+  const busy = useRef(false);
   const events = history?.events ?? [];
   const selected = events.find((event) => event.eventId === selectedId);
   const names = new Map(
@@ -60,8 +64,9 @@ function App() {
   );
 
   async function loadPage(run: RunAddress, activeFilters: EventFilters,
-    pages: (string | null)[], refreshStats: boolean) {
-    if (loading) return;
+    pages: (string | null)[], refreshStats: boolean, refreshTrace = false) {
+    if (busy.current) return;
+    busy.current = true;
     setError("");
     setLoading(true);
     try {
@@ -72,17 +77,34 @@ function App() {
       ]);
       setOpened(run);
       setHistory(data);
-      if (stats) setStatistics(stats);
+      if (stats) { setStatistics(stats); setLastRefresh(Date.now()); }
+      if (refreshTrace) setTraceRevision(x => x + 1);
       setApplied(activeFilters);
       setCursors(pages);
-      setSelectedId(data.events.find(item => item.type === "error")?.eventId ?? data.events[0]?.eventId ?? null);
+      setSelectedId(current => data.events.some(item => item.eventId === current) ? current :
+        data.events.find(item => item.type === "error")?.eventId ?? data.events[0]?.eventId ?? null);
     } catch (failure) {
       setError(failure instanceof TypeError
         ? "Не удалось подключиться к API."
         : failure instanceof Error ? failure.message : "Не удалось загрузить историю.");
     } finally {
+      busy.current = false;
       setLoading(false);
     }
+  }
+
+  const watching = autoRefresh && statistics?.status === "running" && cursors.length === 1;
+  // Wait until the current request has completed before scheduling the next one.
+  useEffect(() => {
+    if (!opened || !watching || loading) return;
+    const timer = window.setTimeout(() => {
+      void loadPage(opened, applied, [null], true, true);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [opened, applied, watching, loading, lastRefresh]);
+
+  function refreshRun() {
+    if (opened) void loadPage(opened, applied, [null], true, true);
   }
 
   async function openRun(event: FormEvent<HTMLFormElement>) {
@@ -92,7 +114,7 @@ function App() {
   }
 
   async function openAddress(run: RunAddress) {
-    if (loading) return;
+    if (busy.current) return;
     if ([run.projectId, run.runId].some(id => id === emptyGuid)) {
       setError("Идентификаторы проекта и запуска не могут быть нулевыми.");
       return;
@@ -102,6 +124,7 @@ function App() {
     setHistory(null);
     setOpened(null);
     setStatistics(null);
+    setLastRefresh(null);
     setSelectedId(null);
     setFilters(emptyFilters);
     await loadPage(run, emptyFilters, [null], true);
@@ -197,9 +220,18 @@ function App() {
       )}
       {opened && (
         <>
-          <p className="opened-run">Открытый запуск: <code>{opened.runId}</code></p>
+          <div className="run-toolbar">
+            <p className="opened-run">Запуск: <code>{opened.runId}</code></p>
+            <div className="run-controls">
+              <label className="watch-toggle"><input type="checkbox" checked={autoRefresh}
+                onChange={e => setAutoRefresh(e.target.checked)} /> Автообновление</label>
+              <button type="button" className="compact secondary" disabled={loading} onClick={refreshRun}>Обновить</button>
+            </div>
+            <small>{watching ? "Обновление каждые 3 секунды" : autoRefresh && cursors.length > 1 ? "Автообновление приостановлено на следующих страницах" : "Ручное обновление"}
+              {lastRefresh != null && " · " + new Date(lastRefresh).toLocaleTimeString("ru-RU")}</small>
+          </div>
           {statistics && <RunStatisticsPanel stats={statistics} />}
-          <OperationView key={opened.projectId + ":" + opened.runId} run={opened} revision={0} />
+          <OperationView key={opened.projectId + ":" + opened.runId} run={opened} revision={traceRevision} />
           <form className="filters" onSubmit={applyFilters} aria-label="Фильтры событий">
             <label className="search-field">
               Поиск
