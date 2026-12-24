@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { emptyFilters, getJson, historyUrl, runUrl, type EventFilters, type RunAddress } from "./history";
+import { emptyFilters, getJson, historyUrl, operationFilters, runUrl, type EventFilters, type RunAddress } from "./history";
 import { RunStatisticsPanel, type RunStatistics } from "./RunStatisticsPanel";
 import { ProjectBrowser } from "./ProjectBrowser";
 import { OperationView } from "./OperationView";
@@ -147,6 +147,13 @@ function App() {
     if (opened) void loadPage(opened, filters, [null], true);
   }
 
+  function inspectOperation(operationId: string) {
+    if (!opened || busy.current) return;
+    const activeFilters = operationFilters(operationId);
+    setFilters(activeFilters);
+    void loadPage(opened, activeFilters, [null], true);
+  }
+
   function resetFilters() {
     setFilters(emptyFilters);
     if (opened) void loadPage(opened, emptyFilters, [null], true);
@@ -243,7 +250,7 @@ function App() {
               {lastRefresh != null && " · " + new Date(lastRefresh).toLocaleTimeString("ru-RU")}</small>
           </div>
           {statistics && <RunStatisticsPanel stats={statistics} />}
-          <OperationView key={opened.projectId + ":" + opened.runId} run={opened} revision={traceRevision} />
+          <OperationView key={opened.projectId + ":" + opened.runId} run={opened} revision={traceRevision} onInspect={inspectOperation} disabled={loading} />
           <form className="filters" onSubmit={applyFilters} aria-label="Фильтры событий">
             <label className="search-field">
               Поиск

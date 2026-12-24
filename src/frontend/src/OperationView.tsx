@@ -10,7 +10,9 @@ function Status({ op }: { op: Operation }) {
   return <span className="status" data-status={op.status}>{statuses[op.status] ?? op.status}</span>;
 }
 
-export function OperationView({ run, revision }: { run: RunAddress; revision: number }) {
+export function OperationView({ run, revision, onInspect, disabled }: {
+  run: RunAddress; revision: number; onInspect: (operationId: string) => void; disabled: boolean;
+}) {
   const [trace, setTrace] = useState<Awaited<ReturnType<typeof loadTrace>> | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -95,6 +97,10 @@ export function OperationView({ run, revision }: { run: RunAddress; revision: nu
               {op.parentId && <><dt>Родитель</dt><dd><code>{op.parentId}</code></dd></>}
               {op.retryOf && <><dt>Повтор операции</dt><dd><code>{op.retryOf}</code></dd></>}
             </dl>
+            <div className="actions">
+              <button type="button" className="secondary" disabled={disabled}
+                onClick={() => onInspect(op.id)}>Показать события операции</button>
+            </div>
           </aside>}
         </div>
       )}

@@ -42,3 +42,7 @@ export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> 
   }
   return response.json();
 }
+
+export function operationFilters(operationId: string): EventFilters {
+  return { ...emptyFilters, q: operationId };
+}
