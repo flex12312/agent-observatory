@@ -69,21 +69,32 @@ jobs:
           ASPNETCORE_URLS: http://127.0.0.1:5080
         run: |
           set -e
-          trap 'docker compose down; cat /tmp/ao-api.log /tmp/ao-web.log 2>/dev/null || true' EXIT
+          cleanup() {
+            if [ -n "${api_pid:-}" ]; then kill "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true; fi
+            if [ -n "${web_pid:-}" ]; then kill "$web_pid" 2>/dev/null || true; wait "$web_pid" 2>/dev/null || true; fi
+            docker compose down || true
+            cat /tmp/ao-api.log /tmp/ao-web.log 2>/dev/null || true
+          }
+          trap cleanup EXIT
           docker compose up -d --wait
           docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U agent_observatory -d agent_observatory < src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/001_telemetry_events.sql
           for migration in 002_projects_runs.sql 003_telemetry_run_fk.sql 004_telemetry_filter_indexes.sql 005_identity_users.sql; do
             docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U agent_observatory -d agent_observatory < "src/backend/AgentObservatory.Infrastructure/Persistence/Migrations/$migration"
           done
           dotnet build src/backend/AgentObservatory.Api
-          dotnet run --no-build --no-launch-profile --project src/backend/AgentObservatory.Api > /tmp/ao-api.log 2>&1 &
-          npm --prefix src/frontend run preview -- --port 5173 --strictPort > /tmp/ao-web.log 2>&1 &
+          start_api() {
+            (cd src/backend/AgentObservatory.Api && exec dotnet bin/Debug/net10.0/AgentObservatory.Api.dll) >> /tmp/ao-api.log 2>&1 &
+            api_pid=$!
+          }
+          start_api
+          (cd src/frontend && exec node node_modules/vite/bin/vite.js preview --port 5173 --strictPort) > /tmp/ao-web.log 2>&1 &
+          web_pid=$!
           curl -fsS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 http://127.0.0.1:5080/health/ready
           curl -fsS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 http://127.0.0.1:5173/ > /dev/null
           node --input-type=module <<'JS'
           import assert from "node:assert/strict";
-          import { readFileSync } from "node:fs";
-          import { execFileSync } from "node:child_process";
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { execFileSync, spawnSync } from "node:child_process";
 
           const batch = JSON.parse(readFileSync("samples/telemetry/run.json", "utf8"));
           const base = "http://127.0.0.1:5173/api/telemetry";
@@ -183,4 +194,40 @@ jobs:
           assert.equal(demoStats.modelCallCount, 1);
           assert.equal(demoStats.status, "succeeded");
           console.log("Проверка демонстрации SDK прошла");
+
+          const interactive = spawnSync("dotnet", ["run", "--no-build", "--project",
+            "samples/dotnet/AgentObservatory.Sample", "--", "--interactive"],
+            { encoding: "utf8", input: "", timeout: 30000 });
+          assert.equal(interactive.status, 1);
+          assert.match(interactive.stderr, /Interactive mode requires a terminal/);
+          writeFileSync("/tmp/ao-demo-state.json", JSON.stringify({
+            projectId: demoProject, runId: demoRun, eventIds: demoEvents.map(e => e.eventId).sort()
+          }));
+          JS
+          kill "$api_pid"
+          wait "$api_pid" || true
+          unset api_pid
+          start_api
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 http://127.0.0.1:5080/health/ready
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const { projectId, runId, eventIds } = JSON.parse(readFileSync("/tmp/ao-demo-state.json", "utf8"));
+          const base = "http://127.0.0.1:5173";
+          const project = await fetch(base + "/api/projects/" + projectId);
+          assert.equal(project.status, 200);
+          assert.equal((await project.json()).id, projectId);
+          const run = await fetch(base + "/api/projects/" + projectId + "/runs/" + runId);
+          assert.equal(run.status, 200);
+          assert.equal((await run.json()).status, "succeeded");
+          const history = await fetch(base + "/api/telemetry/projects/" + projectId + "/runs/" + runId + "/events");
+          assert.equal(history.status, 200);
+          assert.deepEqual((await history.json()).events.map(e => e.eventId).sort(), eventIds);
+          const stats = await fetch(base + "/api/telemetry/projects/" + projectId + "/runs/" + runId + "/statistics");
+          assert.equal(stats.status, 200);
+          assert.equal((await stats.json()).eventCount, 18);
+          const page = await fetch(base + "/?project=" + projectId + "&run=" + runId);
+          assert.equal(page.status, 200);
+          assert.match(await page.text(), /Agent Observatory/);
+          console.log("История запуска сохранилась после перезапуска API");
           JS

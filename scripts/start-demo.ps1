@@ -1,4 +1,6 @@
 ﻿# Starts an isolated local demonstration on Windows. Does not delete any volumes.
+param([switch]$UseInstalledDependencies)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $compose = @('compose', '-p', 'agent-observatory-demo', '--env-file', '.env.example')
@@ -30,7 +32,7 @@ function Wait-Http($url, $process, $name) {
 
 Push-Location $root
 try {
-    foreach ($tool in @('docker', 'dotnet', 'npm.cmd')) {
+    foreach ($tool in @('docker', 'dotnet', 'node', 'npm.cmd')) {
         if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Не найден $tool. См. README." }
     }
 
@@ -44,16 +46,28 @@ try {
         }
     }
 
-    & dotnet build AgentObservatory.sln
-    if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки .NET.' }
+    $buildArgs = @('build', 'AgentObservatory.sln')
+    if ($UseInstalledDependencies) { $buildArgs += '--no-restore' }
+    & dotnet @buildArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки .NET. Для первого запуска установите зависимости обычным запуском скрипта.' }
 
     Push-Location (Join-Path $root 'src/frontend')
     try {
-        & npm.cmd ci
-        if ($LASTEXITCODE -ne 0) { throw 'Ошибка установки зависимостей интерфейса.' }
+        if ($UseInstalledDependencies) {
+            if (-not (Test-Path 'node_modules/vite/bin/vite.js')) {
+                throw 'Зависимости интерфейса не установлены. Сначала запустите скрипт без параметра.'
+            }
+        } else {
+            & npm.cmd ci
+            if ($LASTEXITCODE -ne 0) { throw 'Ошибка установки зависимостей интерфейса.' }
+        }
+        & npm.cmd run build
+        if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки интерфейса.' }
     } finally { Pop-Location }
 
-    & docker @compose up -d --wait
+    $upArgs = @('up', '-d', '--wait')
+    if ($UseInstalledDependencies) { $upArgs += @('--pull', 'never') }
+    & docker @compose @upArgs
     if ($LASTEXITCODE -ne 0) { throw 'Не удалось запустить PostgreSQL. Возможно, порт 55432 занят другой БД.' }
 
     $tableCount = Read-Database "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';"
@@ -86,15 +100,24 @@ THEN 'ready' ELSE 'incomplete' END;
     $env:ConnectionStrings__Database = 'Host=127.0.0.1;Port=55432;Database=agent_observatory;Username=agent_observatory;Password=local-development-only;Timeout=3;Command Timeout=5'
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $env:ASPNETCORE_URLS = 'http://127.0.0.1:5080'
-    $api = Start-Process dotnet -ArgumentList @('run', '--no-build', '--no-launch-profile', '--project', 'src/backend/AgentObservatory.Api') -WorkingDirectory $root -PassThru
+    # Launch the built processes directly, rather than wrappers with child processes.
+    $api = Start-Process dotnet -ArgumentList 'bin/Debug/net10.0/AgentObservatory.Api.dll' -WorkingDirectory (Join-Path $root 'src/backend/AgentObservatory.Api') -PassThru
     Wait-Http 'http://127.0.0.1:5080/health/ready' $api 'API'
-    $web = Start-Process npm.cmd -ArgumentList @('run', 'dev') -WorkingDirectory (Join-Path $root 'src/frontend') -PassThru
+    $web = Start-Process node -ArgumentList 'node_modules/vite/bin/vite.js' -WorkingDirectory (Join-Path $root 'src/frontend') -PassThru
     Wait-Http 'http://127.0.0.1:5173/' $web 'Интерфейс'
 
     Write-Host 'Интерфейс: http://127.0.0.1:5173'
-    Write-Host 'Демо: dotnet run --project samples/dotnet/AgentObservatory.Sample -- --watch'
+    Write-Host 'Демо: dotnet run --no-build --project samples/dotnet/AgentObservatory.Sample -- --interactive'
     Write-Host 'API и интерфейс запущены в отдельных окнах. Закройте их для остановки.'
     Write-Host 'БД: docker compose -p agent-observatory-demo --env-file .env.example down'
+} catch {
+    # Stop only the processes launched by this invocation. Keep the database and all data.
+    foreach ($process in @($web, $api)) {
+        if ($process -and -not $process.HasExited) {
+            Stop-Process -InputObject $process -ErrorAction SilentlyContinue
+        }
+    }
+    throw
 } finally {
     $env:POSTGRES_PASSWORD = $previousPassword
     $env:ConnectionStrings__Database = $previousConnection
