@@ -5,6 +5,8 @@ using AgentObservatory.Contracts;
 using AgentObservatory.Sdk;
 
 var simulateOutage = args.Contains("--simulate-outage");
+var watch = args.Contains("--watch");
+var delay = watch ? 1500 : 150;
 var address = args.FirstOrDefault(arg => !arg.StartsWith("--")) ?? "http://localhost:5080";
 if (!Uri.TryCreate(address.TrimEnd('/') + "/", UriKind.Absolute, out var collector) ||
     collector.Scheme is not ("http" or "https") || !collector.IsLoopback ||
@@ -20,7 +22,7 @@ var projectId = Guid.NewGuid();
 var runId = Guid.NewGuid();
 try
 {
-    using var project = await api.PostAsJsonAsync("api/projects", new { id = projectId, name = ".NET SDK demo" });
+    using var project = await api.PostAsJsonAsync("api/projects", new { id = projectId, name = "Демонстрация SDK" });
     project.EnsureSuccessStatusCode();
     using var run = await api.PostAsJsonAsync($"api/projects/{projectId}/runs", new { id = runId });
     run.EnsureSuccessStatusCode();
@@ -38,31 +40,73 @@ await using var sdk = new AgentObservatoryClient(delivery, new ObservatoryOption
     CollectorUri = collector,
     ProjectId = projectId,
     BatchSize = 3,
-    FlushInterval = TimeSpan.FromMilliseconds(100)
+    FlushInterval = TimeSpan.FromMilliseconds(100),
+    ShutdownTimeout = TimeSpan.FromSeconds(10)
 });
 
 var runTimer = Stopwatch.StartNew();
-var agent = Guid.NewGuid();
-var operation = Guid.NewGuid();
+var coordinator = Guid.NewGuid();
 Track(TelemetryEvents.RunStarted(runId));
-Track(TelemetryEvents.AgentStarted(runId, agent, runId, agent, "Demo worker"));
-var agentTimer = Stopwatch.StartNew();
-Track(TelemetryEvents.ToolCallStarted(runId, operation, agent, agent, "calculate"));
+Track(TelemetryEvents.AgentStarted(runId, coordinator, runId, coordinator, "Coordinator"));
+var coordinatorTimer = Stopwatch.StartNew();
 
-var timer = Stopwatch.StartNew();
-await Task.Delay(150);
-Track(TelemetryEvents.ToolCallFinished(runId, operation, agent, agent, TelemetryStatus.Failed, timer.Elapsed.TotalMilliseconds));
-Track(TelemetryEvents.Error(runId, operation, "DemoFailure", agent, agent));
+if (watch)
+{
+    Console.WriteLine("Open the project and active run in the dashboard. Work starts in 10 seconds.");
+    await Task.Delay(TimeSpan.FromSeconds(10));
+}
 
-var retry = Guid.NewGuid();
-Track(TelemetryEvents.Retry(runId, operation, 2, retry, agent, agent));
-Track(TelemetryEvents.ToolCallStarted(runId, retry, agent, agent, "calculate"));
-timer.Restart();
-await Task.Delay(150);
-Console.WriteLine("Application result: " + Enumerable.Range(1, 100).Sum());
-Track(TelemetryEvents.ToolCallFinished(runId, retry, agent, agent, TelemetryStatus.Succeeded, timer.Elapsed.TotalMilliseconds));
-Track(TelemetryEvents.AgentFinished(runId, agent, runId, agent, TelemetryStatus.Succeeded, agentTimer.Elapsed.TotalMilliseconds));
+// A deterministic local planner stands in for a model. No external call or token count is invented.
+var plan = Guid.NewGuid();
+Track(TelemetryEvents.ModelCallStarted(runId, plan, coordinator, coordinator, "Plan work"));
+var plannerTimer = Stopwatch.StartNew();
+await Task.Delay(delay);
+Track(TelemetryEvents.ModelCallFinished(runId, plan, coordinator, coordinator,
+    TelemetryStatus.Succeeded, plannerTimer.Elapsed.TotalMilliseconds,
+    new ModelUsage { Model = "local-demo-planner" }));
+
+var results = await Task.WhenAll(CalculateAsync("First worker", 1, 50, retryOnce: true),
+    CalculateAsync("Second worker", 51, 50, retryOnce: false));
+Console.WriteLine("Application result: " + results.Sum());
+Track(TelemetryEvents.AgentFinished(runId, coordinator, runId, coordinator,
+    TelemetryStatus.Succeeded, coordinatorTimer.Elapsed.TotalMilliseconds));
 Track(TelemetryEvents.RunFinished(runId, TelemetryStatus.Succeeded, runTimer.Elapsed.TotalMilliseconds));
+
+async Task<int> CalculateAsync(string name, int first, int count, bool retryOnce)
+{
+    var worker = Guid.NewGuid();
+    Track(TelemetryEvents.AgentStarted(runId, worker, coordinator, worker, name));
+    var workerTimer = Stopwatch.StartNew();
+    var operation = Guid.NewGuid();
+    Track(TelemetryEvents.ToolCallStarted(runId, operation, worker, worker, "calculate"));
+    var timer = Stopwatch.StartNew();
+    int result;
+    try
+    {
+        await Task.Delay(delay);
+        if (retryOnce) throw new TimeoutException("Demonstration of a temporary operation failure.");
+        result = Enumerable.Range(first, count).Sum();
+        Track(TelemetryEvents.ToolCallFinished(runId, operation, worker, worker,
+            TelemetryStatus.Succeeded, timer.Elapsed.TotalMilliseconds));
+    }
+    catch (TimeoutException)
+    {
+        Track(TelemetryEvents.Error(runId, operation, "demo-timeout", worker, worker));
+        Track(TelemetryEvents.ToolCallFinished(runId, operation, worker, worker,
+            TelemetryStatus.Failed, timer.Elapsed.TotalMilliseconds));
+        var retry = Guid.NewGuid();
+        Track(TelemetryEvents.Retry(runId, operation, 2, retry, worker, worker));
+        Track(TelemetryEvents.ToolCallStarted(runId, retry, worker, worker, "calculate"));
+        timer.Restart();
+        await Task.Delay(delay);
+        result = Enumerable.Range(first, count).Sum();
+        Track(TelemetryEvents.ToolCallFinished(runId, retry, worker, worker,
+            TelemetryStatus.Succeeded, timer.Elapsed.TotalMilliseconds));
+    }
+    Track(TelemetryEvents.AgentFinished(runId, worker, coordinator, worker,
+        TelemetryStatus.Succeeded, workerTimer.Elapsed.TotalMilliseconds));
+    return result;
+}
 
 await sdk.StopAsync();
 Console.WriteLine($"Delivery: {sdk.Statistics}");
@@ -75,6 +119,7 @@ try
 catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
 {
     Console.Error.WriteLine("Could not update the run status. The application work itself finished.");
+    return 1;
 }
 return 0;
 
