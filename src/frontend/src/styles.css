@@ -374,7 +374,7 @@ dt {
 }
 
 .operation-panel { margin-bottom: 20px; }
-.operation-tabs { display: flex; gap: 6px; }
+.operation-tabs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .operation-tabs [aria-pressed="true"] { color: #a9e8dc; border-color: #51877f; background: #202e3d; }
 .operation-workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 .operation-scroll { overflow: auto; max-height: 450px; min-width: 0; padding: 12px; }

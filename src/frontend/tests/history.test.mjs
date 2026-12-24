@@ -43,3 +43,11 @@ test("HTTP errors are surfaced and optional abort signals are passed to fetch", 
     globalThis.fetch = original;
   }
 });
+
+test("opening operation events replaces other history filters and starts on the first page", async () => {
+  const { operationFilters } = await import("../src/history.ts");
+  const filters = operationFilters("a0000000-0000-0000-0000-000000000010");
+  assert.deepEqual(filters, { ...emptyFilters, q: "a0000000-0000-0000-0000-000000000010" });
+  const query = new URL(historyUrl(run, filters, null), "http://localhost");
+  assert.deepEqual(Object.fromEntries(query.searchParams), { limit: "25", q: filters.q });
+});

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { emptyFilters, getJson, historyUrl, runUrl, type EventFilters, type RunAddress } from "./history";
+import { emptyFilters, getJson, historyUrl, operationFilters, runUrl, type EventFilters, type RunAddress } from "./history";
 import { RunStatisticsPanel, type RunStatistics } from "./RunStatisticsPanel";
 import { ProjectBrowser } from "./ProjectBrowser";
 import { OperationView } from "./OperationView";
 import type { RunEvent } from "./operations";
+import { guidPattern, normalizeRun, readRunAddress, runSearch } from "./runAddress";
+import { shouldRefreshTrace, type RefreshMode } from "./refresh";
 import "./styles.css";
 
 type RunHistory = { events: RunEvent[]; hasMore: boolean; nextCursor: string | null };
@@ -26,9 +28,6 @@ const statusLabels: Record<string, string> = {
   failed: "Ошибка",
   cancelled: "Отменено",
 };
-const guid =
-  "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-const emptyGuid = "00000000-0000-0000-0000-000000000000";
 const number = new Intl.NumberFormat("ru");
 const utcTime = (timestamp: string) =>
   timestamp.split("T")[1]?.replace(/(?:Z|\+00:00)$/, "") ?? timestamp;
@@ -64,21 +63,26 @@ function App() {
   );
 
   async function loadPage(run: RunAddress, activeFilters: EventFilters,
-    pages: (string | null)[], refreshStats: boolean, refreshTrace = false) {
+    pages: (string | null)[], refreshStats: boolean, refreshMode?: RefreshMode) {
     if (busy.current) return;
     busy.current = true;
     setError("");
     setLoading(true);
+    const controller = new AbortController();
     try {
       const cursor = pages[pages.length - 1];
       const [data, stats] = await Promise.all([
-        getJson<RunHistory>(historyUrl(run, activeFilters, cursor)),
-        refreshStats ? getJson<RunStatistics>(runUrl(run) + "/statistics") : Promise.resolve(null),
+        getJson<RunHistory>(historyUrl(run, activeFilters, cursor), controller.signal),
+        refreshStats ? getJson<RunStatistics>(runUrl(run) + "/statistics", controller.signal) : Promise.resolve(null),
       ]);
+      const search = runSearch(window.location.search, run);
+      if (window.location.search !== search) {
+        window.history.replaceState(null, "", window.location.pathname + search + window.location.hash);
+      }
       setOpened(run);
       setHistory(data);
+      if (shouldRefreshTrace(statistics, stats, refreshMode ?? "auto")) setTraceRevision(x => x + 1);
       if (stats) { setStatistics(stats); setLastRefresh(Date.now()); }
-      if (refreshTrace) setTraceRevision(x => x + 1);
       setApplied(activeFilters);
       setCursors(pages);
       setSelectedId(current => data.events.some(item => item.eventId === current) ? current :
@@ -88,6 +92,7 @@ function App() {
         ? "Не удалось подключиться к API."
         : failure instanceof Error ? failure.message : "Не удалось загрузить историю.");
     } finally {
+      controller.abort();
       busy.current = false;
       setLoading(false);
     }
@@ -98,13 +103,13 @@ function App() {
   useEffect(() => {
     if (!opened || !watching || loading) return;
     const timer = window.setTimeout(() => {
-      void loadPage(opened, applied, [null], true, true);
+      void loadPage(opened, applied, [null], true, "auto");
     }, 3000);
     return () => window.clearTimeout(timer);
   }, [opened, applied, watching, loading, lastRefresh]);
 
   function refreshRun() {
-    if (opened) void loadPage(opened, applied, [null], true, true);
+    if (opened) void loadPage(opened, applied, [null], true, "manual");
   }
 
   async function openRun(event: FormEvent<HTMLFormElement>) {
@@ -113,10 +118,11 @@ function App() {
     await openAddress({ projectId: projectId.trim(), runId: runId.trim() });
   }
 
-  async function openAddress(run: RunAddress) {
+  async function openAddress(address: RunAddress) {
     if (busy.current) return;
-    if ([run.projectId, run.runId].some(id => id === emptyGuid)) {
-      setError("Идентификаторы проекта и запуска не могут быть нулевыми.");
+    const run = normalizeRun(address);
+    if (!run) {
+      setError("Укажите корректные ненулевые идентификаторы проекта и запуска.");
       return;
     }
     setProjectId(run.projectId);
@@ -130,9 +136,22 @@ function App() {
     await loadPage(run, emptyFilters, [null], true);
   }
 
+  useEffect(() => {
+    const address = readRunAddress(window.location.search);
+    if (address.run) void openAddress(address.run);
+    else if (address.invalid) setError("Некорректная ссылка на запуск. Выберите проект и запуск из списка.");
+  }, []);
+
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (opened) void loadPage(opened, filters, [null], true);
+  }
+
+  function inspectOperation(operationId: string) {
+    if (!opened || busy.current) return;
+    const activeFilters = operationFilters(operationId);
+    setFilters(activeFilters);
+    void loadPage(opened, activeFilters, [null], true);
   }
 
   function resetFilters() {
@@ -171,7 +190,7 @@ function App() {
           Просмотрите действия агента, ошибки и результаты повторных попыток.
         </p>
       </section>
-      <ProjectBrowser opened={opened} disabled={loading} onOpen={run => void openAddress(run)} />
+      <ProjectBrowser opened={opened} openedStatus={statistics?.status} disabled={loading} onOpen={run => void openAddress(run)} />
       <details className="manual-open">
         <summary>Открыть по идентификатору</summary>
       <form onSubmit={openRun}>
@@ -179,7 +198,7 @@ function App() {
           Проект{" "}
           <input
             required
-            pattern={guid}
+            pattern={guidPattern}
             value={projectId}
             onChange={(e) => setProjectId(e.target.value)}
             placeholder="UUID проекта"
@@ -190,7 +209,7 @@ function App() {
           Запуск{" "}
           <input
             required
-            pattern={guid}
+            pattern={guidPattern}
             value={runId}
             onChange={(e) => setRunId(e.target.value)}
             placeholder="UUID запуска"
@@ -215,7 +234,7 @@ function App() {
       {loading && <p role="status">Загружаем события…</p>}
       {error && (
         <p role="alert" className="notice error">
-          {error}
+          {error}{opened && " Показаны последние успешно полученные данные."}
         </p>
       )}
       {opened && (
@@ -231,7 +250,7 @@ function App() {
               {lastRefresh != null && " · " + new Date(lastRefresh).toLocaleTimeString("ru-RU")}</small>
           </div>
           {statistics && <RunStatisticsPanel stats={statistics} />}
-          <OperationView key={opened.projectId + ":" + opened.runId} run={opened} revision={traceRevision} />
+          <OperationView key={opened.projectId + ":" + opened.runId} run={opened} revision={traceRevision} onInspect={inspectOperation} disabled={loading} />
           <form className="filters" onSubmit={applyFilters} aria-label="Фильтры событий">
             <label className="search-field">
               Поиск
