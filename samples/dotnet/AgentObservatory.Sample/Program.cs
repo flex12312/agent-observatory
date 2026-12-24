@@ -5,7 +5,13 @@ using AgentObservatory.Contracts;
 using AgentObservatory.Sdk;
 
 var simulateOutage = args.Contains("--simulate-outage");
-var watch = args.Contains("--watch");
+var interactive = args.Contains("--interactive");
+if (interactive && Console.IsInputRedirected)
+{
+    Console.Error.WriteLine("Interactive mode requires a terminal. Use --watch for a timed demonstration.");
+    return 1;
+}
+var watch = args.Contains("--watch") || interactive;
 var delay = watch ? 1500 : 150;
 var address = args.FirstOrDefault(arg => !arg.StartsWith("--")) ?? "http://localhost:5080";
 if (!Uri.TryCreate(address.TrimEnd('/') + "/", UriKind.Absolute, out var collector) ||
@@ -35,6 +41,8 @@ catch (Exception exception) when (exception is HttpRequestException or Operation
 
 Console.WriteLine($"Project: {projectId}");
 Console.WriteLine($"Run:     {runId}");
+if (collector.Port == 5080)
+    Console.WriteLine($"Dashboard: http://127.0.0.1:5173/?project={projectId}&run={runId}");
 await using var sdk = new AgentObservatoryClient(delivery, new ObservatoryOptions
 {
     CollectorUri = collector,
@@ -50,7 +58,12 @@ Track(TelemetryEvents.RunStarted(runId));
 Track(TelemetryEvents.AgentStarted(runId, coordinator, runId, coordinator, "Coordinator"));
 var coordinatorTimer = Stopwatch.StartNew();
 
-if (watch)
+if (interactive)
+{
+    Console.WriteLine("Open the run in the dashboard, then press Enter to start the work.");
+    Console.ReadLine();
+}
+else if (watch)
 {
     Console.WriteLine("Open the project and active run in the dashboard. Work starts in 10 seconds.");
     await Task.Delay(TimeSpan.FromSeconds(10));
