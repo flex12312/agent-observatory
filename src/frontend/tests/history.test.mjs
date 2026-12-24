@@ -29,3 +29,17 @@ test("invalid time range is rejected before sending a request", () => {
     ...emptyFilters, from: "2026-01-01T13:00", to: "2026-01-01T12:00",
   }, null), /Конец периода/);
 });
+
+test("HTTP errors are surfaced and optional abort signals are passed to fetch", async () => {
+  const { getJson } = await import("../src/history.ts");
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (_url, options) => {
+      assert.ok(options.signal instanceof AbortSignal);
+      return new Response(null, { status: 404 });
+    };
+    await assert.rejects(getJson("/api/missing", new AbortController().signal), /не найден/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

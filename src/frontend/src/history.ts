@@ -32,8 +32,9 @@ export function historyUrl(run: RunAddress, filters: EventFilters, cursor: strin
   return runUrl(run) + "/events?" + params.toString();
 }
 
-export async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url);
+export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(10000);
+  const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!response.ok) {
     if (response.status === 404) throw new Error("Проект или запуск не найден.");
     if (response.status === 400) throw new Error("Проверьте параметры поиска и фильтров.");
