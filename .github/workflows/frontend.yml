@@ -8,6 +8,9 @@ on:
       - 'src/backend/**'
       - 'src/contracts/**'
       - 'samples/telemetry/**'
+      - 'samples/dotnet/**'
+      - 'src/sdk/**'
+      - 'scripts/start-demo.ps1'
       - 'AgentObservatory.sln'
       - 'global.json'
       - 'docker-compose.yml'
@@ -18,6 +21,9 @@ on:
       - 'src/backend/**'
       - 'src/contracts/**'
       - 'samples/telemetry/**'
+      - 'samples/dotnet/**'
+      - 'src/sdk/**'
+      - 'scripts/start-demo.ps1'
       - 'AgentObservatory.sln'
       - 'global.json'
       - 'docker-compose.yml'
@@ -43,6 +49,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Проверка синтаксиса скрипта запуска
+        shell: pwsh
+        working-directory: .
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/start-demo.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
@@ -69,6 +83,7 @@ jobs:
           node --input-type=module <<'JS'
           import assert from "node:assert/strict";
           import { readFileSync } from "node:fs";
+          import { execFileSync } from "node:child_process";
 
           const batch = JSON.parse(readFileSync("samples/telemetry/run.json", "utf8"));
           const base = "http://127.0.0.1:5173/api/telemetry";
@@ -130,4 +145,42 @@ jobs:
           assert.equal(list.status, 200);
           assert.equal((await list.json()).runs[0].status, "succeeded");
           console.log("Проверка истории запуска прошла");
+
+          const demo = execFileSync("dotnet", ["run", "--project", "samples/dotnet/AgentObservatory.Sample",
+            "--", "http://127.0.0.1:5080", "--simulate-outage"], { encoding: "utf8", timeout: 120000 });
+          console.log(demo);
+          assert.match(demo, /Application result: 5050/);
+          assert.match(demo, /Simulated temporary Collector failure/);
+          const demoProject = demo.match(/Project:\s+([0-9a-f-]{36})/i)?.[1];
+          const demoRun = demo.match(/Run:\s+([0-9a-f-]{36})/i)?.[1];
+          assert.ok(demoProject && demoRun);
+          const demoHistory = await fetch(base + "/projects/" + demoProject + "/runs/" + demoRun + "/events");
+          assert.equal(demoHistory.status, 200);
+          const demoEvents = (await demoHistory.json()).events;
+          assert.equal(demoEvents.length, 18);
+          assert.equal(new Set(demoEvents.map(e => e.eventId)).size, 18);
+          const coordinator = demoEvents.find(e => e.type === "agentStarted" && e.name === "Coordinator");
+          assert.ok(coordinator);
+          const workers = demoEvents.filter(e => e.type === "agentStarted" && e.parentId === coordinator.operationId);
+          assert.equal(workers.length, 2);
+          const workerFinished = demoEvents.filter(e => e.type === "agentFinished" && e.parentId === coordinator.operationId);
+          assert.equal(workerFinished.length, 2);
+          // Both workers start before either finishes.
+          assert.ok(Math.max(...workers.map(e => Date.parse(e.timestamp))) <=
+            Math.min(...workerFinished.map(e => Date.parse(e.timestamp))));
+          assert.ok(demoEvents.some(e => e.type === "error" && e.metadata.code === "demo-timeout"));
+          const retry = demoEvents.find(e => e.type === "retry");
+          assert.ok(retry);
+          assert.ok(demoEvents.some(e => e.operationId === retry.metadata.nextOperationId &&
+            e.type === "toolCallFinished" && e.status === "succeeded"));
+          const demoStatsResponse = await fetch(base + "/projects/" + demoProject + "/runs/" + demoRun + "/statistics");
+          assert.equal(demoStatsResponse.status, 200);
+          const demoStats = await demoStatsResponse.json();
+          assert.equal(demoStats.eventCount, 18);
+          assert.equal(demoStats.errorCount, 1);
+          assert.equal(demoStats.retryCount, 1);
+          assert.equal(demoStats.toolCallCount, 3);
+          assert.equal(demoStats.modelCallCount, 1);
+          assert.equal(demoStats.status, "succeeded");
+          console.log("Проверка демонстрации SDK прошла");
           JS
