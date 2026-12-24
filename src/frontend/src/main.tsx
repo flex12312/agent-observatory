@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { emptyFilters, getJson, historyUrl, runUrl, type EventFilters, type RunAddress } from "./history";
 import { RunStatisticsPanel, type RunStatistics } from "./RunStatisticsPanel";
+import { ProjectBrowser } from "./ProjectBrowser";
 import "./styles.css";
 
 type RunEvent = {
@@ -103,11 +104,17 @@ function App() {
   async function openRun(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loading) return;
-    const run = { projectId: projectId.trim(), runId: runId.trim() };
+    await openAddress({ projectId: projectId.trim(), runId: runId.trim() });
+  }
+
+  async function openAddress(run: RunAddress) {
+    if (loading) return;
     if ([run.projectId, run.runId].some(id => id === emptyGuid)) {
       setError("Идентификаторы проекта и запуска не могут быть нулевыми.");
       return;
     }
+    setProjectId(run.projectId);
+    setRunId(run.runId);
     setHistory(null);
     setOpened(null);
     setStatistics(null);
@@ -152,11 +159,14 @@ function App() {
         <span>Agent Observatory</span>
       </header>
       <section className="intro">
-        <h1>История запуска</h1>
+        <h1>Мониторинг запусков</h1>
         <p>
           Просмотрите действия агента, ошибки и результаты повторных попыток.
         </p>
       </section>
+      <ProjectBrowser opened={opened} disabled={loading} onOpen={run => void openAddress(run)} />
+      <details className="manual-open">
+        <summary>Открыть по идентификатору</summary>
       <form onSubmit={openRun}>
         <label>
           Проект{" "}
@@ -194,6 +204,7 @@ function App() {
           </button>
         </div>
       </form>
+      </details>
       {loading && <p role="status">Загружаем события…</p>}
       {error && (
         <p role="alert" className="notice error">
