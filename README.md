@@ -64,6 +64,7 @@ npm run build
 ## Документация
 
 - [План проекта](https://github.com/flex12312/agent-observatory/issues/4)
+- [Работа с задачами и доской](docs/GITHUB_PROJECT.md)
 - [Архитектура](docs/ARCHITECTURE.md)
 - [Формат событий](docs/EVENT_CONTRACT.md)
 - [SDK и ограничения доставки](src/sdk/README.md)
