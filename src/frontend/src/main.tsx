@@ -3,25 +3,9 @@ import { createRoot } from "react-dom/client";
 import { emptyFilters, getJson, historyUrl, runUrl, type EventFilters, type RunAddress } from "./history";
 import { RunStatisticsPanel, type RunStatistics } from "./RunStatisticsPanel";
 import { ProjectBrowser } from "./ProjectBrowser";
+import { OperationView } from "./OperationView";
+import type { RunEvent } from "./operations";
 import "./styles.css";
-
-type RunEvent = {
-  eventId: string;
-  operationId: string;
-  parentId?: string | null;
-  agentId?: string | null;
-  timestamp: string;
-  type: string;
-  status: string;
-  name?: string | null;
-  durationMs?: number | null;
-  usage?: {
-    model: string;
-    inputTokens?: number | null;
-    outputTokens?: number | null;
-  } | null;
-  metadata?: Record<string, unknown> | null;
-};
 
 type RunHistory = { events: RunEvent[]; hasMore: boolean; nextCursor: string | null };
 const eventLabels: Record<string, string> = {
@@ -215,6 +199,7 @@ function App() {
         <>
           <p className="opened-run">Открытый запуск: <code>{opened.runId}</code></p>
           {statistics && <RunStatisticsPanel stats={statistics} />}
+          <OperationView key={opened.projectId + ":" + opened.runId} run={opened} revision={0} />
           <form className="filters" onSubmit={applyFilters} aria-label="Фильтры событий">
             <label className="search-field">
               Поиск
