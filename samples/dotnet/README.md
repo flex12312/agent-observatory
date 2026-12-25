@@ -1,6 +1,6 @@
 # Пример .NET SDK
 
-После запуска локального API и применения миграций по [инструкции](../../docs/LOCAL_DEVELOPMENT.md) выполните из корня репозитория:
+После запуска локального API и применения миграций по [инструкции](../../docs/guides/LOCAL_DEVELOPMENT.md) выполните из корня репозитория:
 
 ```powershell
 dotnet run --project samples/dotnet/AgentObservatory.Sample -- --watch

@@ -9,4 +9,4 @@ AgentObservatory.Api.Tests запускает API через WebApplicationFacto
 
 Без Docker: `dotnet test AgentObservatory.sln --filter "Category!=Database"`.
 
-Тесты не используют базу из Docker Compose или личные строки подключения. Связанные задачи: #5 и #46. Подробности: [локальный запуск](../docs/LOCAL_DEVELOPMENT.md).
+Тесты не используют базу из Docker Compose или личные строки подключения. Связанные задачи: #5 и #46. Подробности: [локальный запуск](../docs/guides/LOCAL_DEVELOPMENT.md).
