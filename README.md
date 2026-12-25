@@ -37,7 +37,7 @@ dotnet run --no-build --project samples/dotnet/AgentObservatory.Sample -- --inte
 .\samples\telemetry\send-demo.ps1 -FixedIds
 ```
 
-Пример с SDK не требует платных вызовов. Подробности: [демонстрационное приложение](samples/dotnet/README.md) и [сценарий проверки и повторного запуска](docs/DEMO.md).
+Пример с SDK не требует платных вызовов. Подробности: [демонстрационное приложение](samples/dotnet/README.md) и [сценарий проверки и повторного запуска](docs/guides/DEMO.md).
 
 Для остановки закройте окна API и интерфейса. Остановите демонстрационную БД, сохранив данные:
 
@@ -47,7 +47,7 @@ docker compose -p agent-observatory-demo --env-file .env.example down
 
 ## Самостоятельный запуск и тесты
 
-Ручная настройка: [локальная разработка](docs/LOCAL_DEVELOPMENT.md), [интерфейс](src/frontend/README.md).
+Ручная настройка: [локальная разработка](docs/guides/LOCAL_DEVELOPMENT.md), [интерфейс](src/frontend/README.md).
 
 Проверки состояния: http://127.0.0.1:5080/health/live и /health/ready; OpenAPI — /openapi/v1.json.
 
@@ -64,8 +64,7 @@ npm run build
 ## Документация
 
 - [План проекта](https://github.com/flex12312/agent-observatory/issues/4)
-- [Работа с задачами и доской](docs/GITHUB_PROJECT.md)
-- [Архитектура](docs/ARCHITECTURE.md)
-- [Формат событий](docs/EVENT_CONTRACT.md)
+- [Обзор проекта и отчёт по практике](docs/README.md)
+- [Справочник API](docs/guides/API.md)
 - [SDK и ограничения доставки](src/sdk/README.md)
 - [Работа с ветками и PR](CONTRIBUTING.md)
